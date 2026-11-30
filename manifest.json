@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "MorriSound",
+  "short_name": "MorriSound",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#08080a",
+  "theme_color": "#08080a",
+  "icons": [{ "src": "logo.png", "sizes": "any", "type": "image/png" }]
+}

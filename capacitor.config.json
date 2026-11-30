@@ -1,0 +1,11 @@
+{
+  "appId": "com.filipmorris.morrisound",
+  "appName": "MorriSound",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}
