@@ -1,57 +1,91 @@
-name: Build MorriSound Android APK
+name: Build Android APK
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  build-apk:
+  apk:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
 
-      - name: Prepare web assets (www)
+      - name: Install dependencies
+        run: |
+          node --version
+          npm install --no-audit --no-fund --legacy-peer-deps
+          # Плагин объявляет peer @capacitor/core@^6, поэтому нужен --legacy-peer-deps
+          npm install @jofr/capacitor-media-session@4.0.0 --no-audit --no-fund --legacy-peer-deps
+
+      - name: Prepare www
         run: |
           mkdir -p www
-          cp index.html www/
-          cp logo.png www/ || true
-          cp manifest.json www/ || true
-          cp service-worker.js www/ || true
-          cp -r backgrounds www/ || true
+          cp index.html logo.png manifest.json service-worker.js www/
+          cp -r backgrounds www/
 
-      - name: Install Capacitor & Native MediaSession
+      - name: Add Android platform
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android @jofr/capacitor-media-session --legacy-peer-deps
-          npx cap add android || true
+          npx cap add android
           npx cap sync android
+          grep -q "jofr-capacitor-media-session" android/capacitor.settings.gradle
 
-      - name: Add Background Audio Permissions to AndroidManifest
+      - name: Add permissions
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <application/' $MANIFEST
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          xml = path.read_text()
+          for name in ('FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'WAKE_LOCK'):
+              full = f'"android.permission.{name}"'
+              if full not in xml:
+                  xml = xml.replace('<application', f'<uses-permission android:name={full} />\n    <application', 1)
+          path.write_text(xml)
+          PY
+          cat android/app/src/main/AndroidManifest.xml
 
-      - name: Build Debug APK
+      - name: Set launcher icon
         run: |
-          cd android
+          command -v convert >/dev/null || { sudo apt-get update && sudo apt-get install -y imagemagick; }
+          RES=android/app/src/main/res
+          # плотность:размер иконки:размер адаптивного слоя
+          for item in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
+            IFS=: read -r density size layer <<< "$item"
+            dir="$RES/mipmap-$density"
+            mkdir -p "$dir"
+            inner=$((size * 80 / 100))
+            safe=$((layer * 58 / 100))
+            convert logo.png -resize "${inner}x${inner}" -background '#08080a' -gravity center -extent "${size}x${size}" "$dir/ic_launcher.png"
+            cp "$dir/ic_launcher.png" "$dir/ic_launcher_round.png"
+            convert logo.png -resize "${safe}x${safe}" -background none -gravity center -extent "${layer}x${layer}" "PNG32:$dir/ic_launcher_foreground.png"
+          done
+          cat > "$RES/values/ic_launcher_background.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#08080a</color>
+          </resources>
+          XML
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Upload MorriSound APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: MorriSound-Android-APK
+          name: MorriSound-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
