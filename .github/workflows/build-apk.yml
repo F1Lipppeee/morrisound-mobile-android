@@ -1,0 +1,60 @@
+name: Build MorriSound Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare web assets (www)
+        run: |
+          mkdir -p www
+          cp index.html www/
+          cp logo.png www/ || true
+          cp manifest.json www/ || true
+          cp service-worker.js www/ || true
+          cp -r backgrounds www/ || true
+
+      - name: Install Capacitor & Native MediaSession
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/android @jofr/capacitor-media-session --legacy-peer-deps
+          npx cap add android || true
+          npx cap sync android
+
+      - name: Add Background Audio Permissions to AndroidManifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <application/' $MANIFEST
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload MorriSound APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MorriSound-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
